@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบรายงานต้นทุนและวัตถุดิบ (Ultra Premium Dark Dashboard)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap');
+        
+        /* พื้นหลังโทนสว่างสบายตาขึ้นเล็กน้อย */
+        body { font-family: 'Prompt', 'Segoe UI', Tahoma, sans-serif; background-color: #1e293b; overflow-x: hidden; }
+        
+        .chart-container { position: relative; height: 360px; width: 100%; }
+        .line-chart-container { position: relative; height: 450px; width: 100%; }
+        
+        /* Custom Scrollbar - Dark Mode */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+        /* Loader Animation */
+        .loader {
+            border: 4px solid rgba(255,255,255,0.1);
+            border-top: 4px solid #8b5cf6;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Animated Text Gradient */
+        @keyframes gradient-x {
+            0%, 100% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+        }
+        .animate-gradient-text {
+            background-size: 200% 200%;
+            animation: gradient-x 4s ease infinite;
+        }
+
+        /* Float Animation for elements */
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-8px); }
+            100% { transform: translateY(0px); }
+        }
+        .animate-float { animation: float 6s ease-in-out infinite; }
+
+        /* Premium Dark Glassmorphism */
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.5);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.3);
+            transition: all 0.4s ease;
+        }
+        .glass-panel:hover {
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 0 15px 50px -10px rgba(139, 92, 246, 0.15);
+            transform: translateY(-2px);
+        }
+
+        .glass-card {
+            background: linear-gradient(145deg, rgba(30, 41, 59, 0.6) 0%, rgba(15, 23, 42, 0.7) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: all 0.3s ease;
+        }
+        .glass-card:hover {
+            border-color: rgba(139, 92, 246, 0.3);
+            box-shadow: 0 0 20px rgba(139, 92, 246, 0.15);
+        }
+
+        /* Styled Select inputs for dark mode */
+        select option { background-color: #334155; color: #f8fafc; font-size: 15px; }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- Background Orbs -->
+    <div class="fixed top-[-20%] left-[-10%] w-[50vw] h-[50vw] rounded-full bg-violet-500/5 blur-[120px] pointer-events-none z-0"></div>
+    <div class="fixed bottom-[-20%] right-[-10%] w-[50vw] h-[50vw] rounded-full bg-blue-500/5 blur-[120px] pointer-events-none z-0"></div>
+    <div class="fixed top-[40%] left-[30%] w-[30vw] h-[30vw] rounded-full bg-emerald-400/5 blur-[100px] pointer-events-none z-0"></div>
+
+    <!-- หน้าจอโหลดข้อมูล -->
+    <div id="loadingOverlay" class="fixed inset-0 bg-slate-800/90 backdrop-blur-md z-50 flex flex-col items-center justify-center transition-opacity duration-500">
+        <div class="loader mb-6 shadow-[0_0_15px_#8b5cf6]"></div>
+        <h2 class="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-violet-400 via-fuchsia-400 to-blue-400 animate-gradient-text tracking-wide">กำลังซิงค์ข้อมูลระบบ...</h2>
+        <p class="text-slate-300 mt-2 text-lg font-medium flex items-center gap-2"><i class="fas fa-cloud-download-alt animate-bounce"></i> เชื่อมต่อฐานข้อมูล Google Sheets</p>
+    </div>
+
+    <!-- Wrapper สำหรับ Capture หน้าจอ -->
+    <div id="dashboard-wrapper" class="relative z-10 max-w-[1400px] mx-auto pb-12 pt-6 px-4 sm:px-6 lg:px-8 bg-transparent">
+        
+        <!-- Header Section -->
+        <header class="mb-10 flex flex-col xl:flex-row xl:items-end justify-between gap-6 glass-panel rounded-3xl p-6 sm:p-8">
+            <div class="flex justify-between items-center w-full xl:w-auto">
+                <div>
+                    <div class="inline-flex items-center gap-2 px-4 py-1.5 mb-3 bg-violet-500/10 border border-violet-500/30 text-violet-300 text-sm font-bold uppercase tracking-widest rounded-full shadow-[0_0_10px_rgba(139,92,246,0.2)]">
+                        <span class="w-2 h-2 rounded-full bg-violet-400 animate-ping absolute"></span>
+                        <span class="w-2 h-2 rounded-full bg-violet-400"></span>
+                        Live Dashboard ERP
+                    </div>
+                    <!-- Animated Header Text (ขยายขนาด) -->
+                    <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight mb-2">
+                        <span class="bg-clip-text text-transparent bg-gradient-to-r from-blue-300 via-indigo-300 to-violet-300 animate-gradient-text">
+                            ระบบวิเคราะห์ต้นทุนวัตถุดิบ
+                        </span>
+                    </h1>
+                    <p class="text-slate-300 text-lg font-medium">Smart Materials & Cost Analytics Platform</p>
+                </div>
+            </div>
+            
+            <div class="flex flex-col sm:flex-row flex-wrap items-center gap-4">
+                <!-- Advanced Filters (ขยายขนาดตัวหนังสือ) -->
+                <div class="flex flex-wrap items-center gap-3 bg-slate-700/60 p-3 rounded-2xl border border-slate-600 w-full sm:w-auto shadow-inner">
+                    <div class="flex items-center justify-center w-8 h-8 rounded-full bg-violet-500/20 text-violet-300 ml-1">
+                        <i class="fas fa-filter text-base"></i>
+                    </div>
+                    
+                    <select id="globalMaterialFilter" class="bg-transparent border-none text-violet-200 font-bold text-base focus:ring-0 cursor-pointer outline-none" onchange="updateDashboard()">
+                        <option value="All">ทุกรายการวัตถุดิบ</option>
+                        <option value="แป้งมัน">แป้งมัน</option>
+                        <option value="โซดาไฟ">โซดาไฟ</option>
+                        <option value="Borax">Borax</option>
+                        <option value="แป้งโมดิฟาย">แป้งโมดิฟาย</option>
+                        <option value="x-2">X-2</option>
+                    </select>
+
+                    <div class="w-px h-6 bg-slate-500"></div>
+
+                    <select id="filterYear" class="bg-transparent border-none text-slate-200 font-medium text-base focus:ring-0 cursor-pointer outline-none" onchange="updateDashboard()">
+                        <option value="All">ทุกปี</option>
+                    </select>
+
+                    <div class="w-px h-6 bg-slate-500"></div>
+
+                    <select id="filterMonth" class="bg-transparent border-none text-slate-200 font-medium text-base focus:ring-0 cursor-pointer outline-none" onchange="updateDashboard()">
+                        <option value="All">ทุกเดือน</option>
+                    </select>
+
+                    <div class="w-px h-6 bg-slate-500"></div>
+
+                    <select id="filterDay" class="bg-transparent border-none text-slate-200 font-medium text-base focus:ring-0 cursor-pointer outline-none mr-2" onchange="updateDashboard()">
+                        <option value="All">ทุกวัน</option>
+                    </select>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex flex-wrap gap-3 w-full sm:w-auto">
+                    <button id="toggleLabelsBtn" onclick="toggleAllLabels()" class="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3.5 bg-slate-700 hover:bg-slate-600 text-slate-100 rounded-2xl transition-all text-base font-semibold border border-slate-600 hover:border-violet-400 shadow-lg group">
+                        <i class="fas fa-eye text-violet-300 group-hover:text-violet-200" id="toggleLabelsIcon"></i> <span class="hidden sm:inline" id="toggleLabelsText">แสดงตัวเลข</span>
+                    </button>
+
+                    <button onclick="loadDataFromGoogleSheets()" class="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3.5 bg-slate-700 hover:bg-slate-600 text-slate-100 rounded-2xl transition-all text-base font-semibold border border-slate-600 hover:border-blue-400 shadow-lg group">
+                        <i class="fas fa-sync-alt text-blue-300 group-hover:rotate-180 transition-transform duration-500"></i> <span class="hidden xl:inline">อัปเดต</span>
+                    </button>
+
+                    <button onclick="captureDashboard()" class="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3.5 bg-gradient-to-r from-fuchsia-600 to-pink-600 text-white rounded-2xl hover:from-fuchsia-500 hover:to-pink-500 transition-all text-base font-bold shadow-[0_0_15px_rgba(217,70,239,0.4)] hover:shadow-[0_0_25px_rgba(217,70,239,0.6)] transform hover:-translate-y-1">
+                        <i class="fas fa-camera text-lg"></i> <span class="hidden xl:inline">บันทึกภาพ</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Summary Cards (ปรับขนาดฟอนต์ให้เด่นขึ้น) -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <div class="glass-panel rounded-3xl p-6 sm:p-8 relative overflow-hidden group">
+                <div class="absolute -right-10 -top-10 w-32 h-32 bg-blue-500/10 rounded-full blur-2xl group-hover:bg-blue-500/20 transition-all"></div>
+                <div class="flex items-center gap-5 relative z-10">
+                    <div class="p-5 bg-slate-700/80 border border-blue-500/40 text-blue-300 rounded-2xl text-3xl shadow-[0_0_15px_rgba(59,130,246,0.2)]">
+                        <i class="fas fa-box-open"></i>
+                    </div>
+                    <div>
+                        <p class="text-base font-bold text-slate-300 uppercase tracking-widest">ปริมาณใช้ไปรวม</p>
+                        <div class="flex items-baseline gap-2 mt-1">
+                            <h3 class="text-5xl font-black text-white" id="summaryUsage">0</h3>
+                            <span class="text-base font-bold text-blue-300">หน่วย</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-panel rounded-3xl p-6 sm:p-8 relative overflow-hidden group">
+                <div class="absolute -right-10 -top-10 w-32 h-32 bg-emerald-500/10 rounded-full blur-2xl group-hover:bg-emerald-500/20 transition-all"></div>
+                <div class="flex items-center gap-5 relative z-10">
+                    <div class="p-5 bg-slate-700/80 border border-emerald-500/40 text-emerald-300 rounded-2xl text-3xl shadow-[0_0_15px_rgba(16,185,129,0.2)]">
+                        <i class="fas fa-wallet"></i>
+                    </div>
+                    <div>
+                        <p class="text-base font-bold text-slate-300 uppercase tracking-widest">ต้นทุนรวมทั้งหมด</p>
+                        <div class="flex items-baseline gap-2 mt-1">
+                            <h3 class="text-5xl font-black text-white" id="summaryCost">0.00</h3>
+                            <span class="text-base font-bold text-emerald-300">บาท</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-panel rounded-3xl p-6 sm:p-8 relative overflow-hidden group">
+                <div class="absolute -right-10 -top-10 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl group-hover:bg-amber-500/20 transition-all"></div>
+                <div class="flex items-center gap-5 relative z-10">
+                    <div class="p-5 bg-slate-700/80 border border-amber-500/40 text-amber-300 rounded-2xl text-3xl shadow-[0_0_15px_rgba(245,158,11,0.2)]">
+                        <i class="fas fa-chart-line"></i>
+                    </div>
+                    <div>
+                        <p class="text-base font-bold text-slate-300 uppercase tracking-widest">ต้นทุนเฉลี่ย/หน่วย</p>
+                        <div class="flex items-baseline gap-2 mt-1">
+                            <h3 class="text-5xl font-black text-white" id="summaryAvg">0.00</h3>
+                            <span class="text-base font-bold text-amber-300">฿/หน่วย</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- กล่องเฉลี่ยราคาแต่ละรายการ (฿/kg) - ขยายให้อ่านง่าย -->
+        <div class="glass-panel rounded-3xl p-6 sm:p-8 shadow-xl mb-10 relative overflow-hidden">
+             <div class="absolute left-1/2 top-0 transform -translate-x-1/2 w-full h-32 bg-gradient-to-b from-rose-500/10 to-transparent pointer-events-none"></div>
+            <div class="flex items-center gap-3 mb-6 relative z-10">
+                <div class="p-3 bg-rose-500/20 rounded-xl text-rose-300"><i class="fas fa-tags text-xl"></i></div>
+                <h2 class="text-2xl font-bold text-slate-100">ราคาเฉลี่ยแยกตามรายการวัตถุดิบ <span class="text-slate-400 text-lg font-medium ml-2">(฿/kg)</span></h2>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-5 relative z-10">
+                <div class="glass-card rounded-2xl p-5 flex flex-col items-center justify-center animate-float" style="animation-delay: 0s;">
+                    <span class="text-sm font-bold uppercase tracking-widest mb-2 text-blue-300">แป้งมัน</span>
+                    <div class="flex items-baseline gap-1"><span class="text-4xl font-black text-white" id="avgPrice_แป้งมัน">0.00</span><span class="text-sm font-medium text-slate-300">฿</span></div>
+                </div>
+                <div class="glass-card rounded-2xl p-5 flex flex-col items-center justify-center animate-float" style="animation-delay: 0.15s;">
+                    <span class="text-sm font-bold uppercase tracking-widest mb-2 text-emerald-300">โซดาไฟ</span>
+                    <div class="flex items-baseline gap-1"><span class="text-4xl font-black text-white" id="avgPrice_โซดาไฟ">0.00</span><span class="text-sm font-medium text-slate-300">฿</span></div>
+                </div>
+                <div class="glass-card rounded-2xl p-5 flex flex-col items-center justify-center animate-float" style="animation-delay: 0.3s;">
+                    <span class="text-sm font-bold uppercase tracking-widest mb-2 text-amber-300">Borax</span>
+                    <div class="flex items-baseline gap-1"><span class="text-4xl font-black text-white" id="avgPrice_Borax">0.00</span><span class="text-sm font-medium text-slate-300">฿</span></div>
+                </div>
+                <div class="glass-card rounded-2xl p-5 flex flex-col items-center justify-center animate-float" style="animation-delay: 0.45s;">
+                    <span class="text-sm font-bold uppercase tracking-widest mb-2 text-rose-300">แป้งโมดิฟาย</span>
+                    <div class="flex items-baseline gap-1"><span class="text-4xl font-black text-white" id="avgPrice_แป้งโมดิฟาย">0.00</span><span class="text-sm font-medium text-slate-300">฿</span></div>
+                </div>
+                <div class="glass-card rounded-2xl p-5 flex flex-col items-center justify-center animate-float" style="animation-delay: 0.6s;">
+                    <span class="text-sm font-bold uppercase tracking-widest mb-2 text-violet-300">X-2</span>
+                    <div class="flex items-baseline gap-1"><span class="text-4xl font-black text-white" id="avgPrice_x-2">0.00</span><span class="text-sm font-medium text-slate-300">฿</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts Row 1: Pie & Bar -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-10">
+            <div class="glass-panel rounded-3xl p-6 sm:p-8">
+                <div class="flex items-center gap-3 mb-6">
+                    <div class="p-3 bg-indigo-500/20 rounded-xl text-indigo-300"><i class="fas fa-chart-pie text-xl"></i></div>
+                    <h2 class="text-2xl font-bold text-slate-100">สัดส่วนปริมาณวัตถุดิบ</h2>
+                </div>
+                <div class="chart-container"><canvas id="materialPieChart"></canvas></div>
+            </div>
+
+            <div class="glass-panel rounded-3xl p-6 sm:p-8">
+                <div class="flex items-center gap-3 mb-6">
+                    <div class="p-3 bg-blue-500/20 rounded-xl text-blue-300"><i class="fas fa-cubes text-xl"></i></div>
+                    <h2 class="text-2xl font-bold text-slate-100">เปรียบเทียบการเบิกใช้</h2>
+                </div>
+                <div class="chart-container"><canvas id="materialBarChart"></canvas></div>
+            </div>
+        </div>
+
+        <!-- Charts Row 2: Daily Analysis (เปลี่ยนกราฟแท่งเชิงซ้อนเป็น เส้นคู่เชิงซ้อน) -->
+        <div class="glass-panel rounded-3xl p-6 sm:p-10 mb-10">
+            <div class="flex flex-col lg:flex-row justify-between gap-4 mb-8">
+                <div class="flex items-center gap-4">
+                    <div class="p-3 bg-purple-500/20 rounded-xl text-purple-300"><i class="fas fa-layer-group text-2xl"></i></div>
+                    <div>
+                        <h2 class="text-2xl font-bold text-slate-100">เจาะลึกข้อมูลรายวัน (Daily Insights)</h2>
+                        <p class="text-base text-slate-300 mt-1">วิเคราะห์เปรียบเทียบ ปริมาณการใช้, ต้นทุนรวม และ แนวโน้มราคาต่อหน่วย</p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- กราฟเส้นคู่ (Combined Usage & Cost - Line Type) -->
+            <div class="glass-card p-6 sm:p-8 rounded-3xl mb-8 border-slate-600/50 shadow-xl">
+                <div class="flex items-center gap-3 mb-6">
+                    <i class="fas fa-chart-line text-emerald-300 text-xl"></i>
+                    <h3 class="text-xl font-bold text-slate-200">เปรียบเทียบแนวโน้ม: ปริมาณใช้ไป และ ต้นทุนรวม</h3>
+                </div>
+                <div class="line-chart-container" style="height: 400px;"><canvas id="dailyCombinedChart"></canvas></div>
+            </div>
+            
+            <!-- กราฟเส้นแนวโน้มราคา -->
+            <div class="glass-card p-6 sm:p-8 rounded-3xl border-slate-600/50 shadow-xl">
+                <div class="flex items-center gap-3 mb-6">
+                    <i class="fas fa-comment-dollar text-amber-300 text-xl"></i>
+                    <h3 class="text-xl font-bold text-slate-200">แนวโน้มราคาเฉลี่ยต่อหน่วยจากการใช้จริง (฿/kg)</h3>
+                </div>
+                <div class="chart-container" style="height: 350px;"><canvas id="dailyBkgChart"></canvas></div>
+            </div>
+        </div>
+
+        <!-- Row 3: Line Chart Price Trends -->
+        <div class="glass-panel rounded-3xl p-6 sm:p-10">
+            <div class="flex items-center gap-4 mb-8">
+                <div class="p-3 bg-rose-500/20 rounded-xl text-rose-300"><i class="fas fa-chart-area text-2xl"></i></div>
+                <div>
+                    <h2 class="text-2xl font-bold text-slate-100">แนวโน้มราคาซื้ออ้างอิง (Market Price Trend)</h2>
+                    <p class="text-base text-slate-300 mt-1">เปรียบเทียบการเปลี่ยนแปลงราคาในแต่ละวันจากฐานข้อมูลราคาชีตหลัก</p>
+                </div>
+            </div>
+            <div class="line-chart-container" style="height: 450px;"><canvas id="priceLineChart"></canvas></div>
+        </div>
+
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast-container" class="fixed bottom-5 right-5 flex flex-col gap-3 z-50"></div>
+
+    <script>
+        // ==========================================
+        // 1. Config & Theme Setup
+        // ==========================================
+        const SPREADSHEET_ID = '1zzcmi4Wh_pAVcd9RySoQAgbU2uZY-xMZ45WS4dLA6yE';
+        const GID_USAGE_COST = '1881154454'; 
+        const GID_PRICE = '821133039';      
+
+        let rawMaterialData = [];
+        let priceData = []; 
+        let currentFilteredPrices = []; 
+        let showAllLabels = false;
+
+        Chart.register(ChartDataLabels);
+        Chart.defaults.plugins.datalabels = { display: false };
+        // ปรับขนาดตัวหนังสือพื้นฐานของ Chart.js ให้อ่านง่ายขึ้น
+        Chart.defaults.color = '#cbd5e1';
+        Chart.defaults.font.family = "'Prompt', 'Segoe UI', Tahoma, sans-serif";
+        Chart.defaults.font.size = 14; 
+
+        // Neon/Vibrant Color Palette
+        const CHART_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16'];
+        const CHART_COLORS_ALPHA = CHART_COLORS.map(color => color + '25'); 
+        
+        let pieChartInstance = null;
+        let barChartInstance = null;
+        let dailyCombinedChartInstance = null; 
+        let dailyBkgChartInstance = null;
+        let priceLineChartInstance = null;
+
+        const monthNames = {
+            '01': 'ม.ค.', '02': 'ก.พ.', '03': 'มี.ค.', '04': 'เม.ย.', '05': 'พ.ค.', '06': 'มิ.ย.',
+            '07': 'ก.ค.', '08': 'ส.ค.', '09': 'ก.ย.', '10': 'ต.ค.', '11': 'พ.ย.', '12': 'ธ.ค.'
+        };
+
+        const darkGridOptions = {
+            color: 'rgba(255, 255, 255, 0.08)',
+            borderDash: [5, 5],
+            drawBorder: false
+        };
+
+        // ==========================================
+        // 2. Fetch & Process Data
+        // ==========================================
+        async function loadDataFromGoogleSheets() {
+            document.getElementById('loadingOverlay').style.display = 'flex';
+            
+            const urlUsage = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${GID_USAGE_COST}`;
+            const urlPrice = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${GID_PRICE}`;
+
+            try {
+                const [resUsage, resPrice] = await Promise.all([fetch(urlUsage), fetch(urlPrice)]);
+                const csvUsage = await resUsage.text();
+                const csvPrice = await resPrice.text();
+                
+                const parsedUsage = Papa.parse(csvUsage, { header: true, skipEmptyLines: true });
+                processUsageData(parsedUsage.data);
+
+                const parsedPrice = Papa.parse(csvPrice, { header: false, skipEmptyLines: true });
+                processPriceData(parsedPrice.data);
+
+                initDashboard();
+                
+                setTimeout(() => {
+                    document.getElementById('loadingOverlay').style.opacity = '0';
+                    setTimeout(() => document.getElementById('loadingOverlay').style.display = 'none', 500);
+                }, 500);
+            } catch (error) {
+                showToast("ไม่สามารถดึงข้อมูลได้ โปรดตรวจสอบสิทธิ์การเข้าถึง", "error");
+                document.getElementById('loadingOverlay').style.display = 'none';
+            }
+        }
+
+        function processUsageData(data) {
+            rawMaterialData = [];
+            data.forEach(row => {
+                const keys = Object.keys(row);
+                const dateKey = keys.find(k => k.trim().toUpperCase() === 'DATE') || 'DATE';
+                const descKey = keys.find(k => k.trim().toUpperCase() === 'DESCRIPTION') || 'Description';
+                const usageKey = keys.find(k => k.trim() === 'ใช้ไป') || 'ใช้ไป';
+                const costKey = keys.find(k => k.trim().toUpperCase() === 'COST') || 'Cost';
+                const bkgKey = keys.find(k => k.toLowerCase().includes('b/kg') || k.includes('฿/kg')) || 'B/kg';
+
+                const dateStr = row[dateKey];
+                if (!dateStr || dateStr.split('/').length !== 3) return;
+
+                const [d, m, y] = dateStr.split('/');
+                const formattedDate = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+                const material = row[descKey] || 'Unknown';
+                
+                let usage = parseFloat(String(row[usageKey] || '0').replace(/,/g, '')) || 0;
+                let cost = parseFloat(String(row[costKey] || '0').replace(/,/g, '')) || 0;
+                let b_kg = parseFloat(String(row[bkgKey] || '0').replace(/,/g, '')) || 0;
+
+                if ((b_kg === 0) && usage > 0 && cost > 0) b_kg = cost / usage;
+
+                if (material && (usage > 0 || cost > 0)) {
+                    rawMaterialData.push({ date: formattedDate, material, usage, cost, b_kg });
+                }
+            });
+        }
+
+        function processPriceData(data) {
+            priceData = [];
+            const priceByDate = {};
+            const colIndices = { 'แป้งมัน': 1, 'โซดาไฟ': 5, 'Borax': 9, 'แป้งโมดิฟาย': 13, 'x-2': 17 };
+
+            data.forEach(row => {
+                Object.keys(colIndices).forEach(material => {
+                    const priceIdx = colIndices[material];
+                    const dateStr = row[priceIdx - 1];
+                    const priceStr = row[priceIdx];
+
+                    if (dateStr && dateStr.includes('/')) {
+                        const parts = dateStr.split('/');
+                        if (parts.length === 3) {
+                            const formattedDate = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+                            if (!priceByDate[formattedDate]) priceByDate[formattedDate] = {};
+                            const price = parseFloat((priceStr || '0').replace(/,/g, ''));
+                            if (!isNaN(price) && price > 0) priceByDate[formattedDate][material] = price;
+                        }
+                    }
+                });
+            });
+
+            priceData = Object.keys(priceByDate).map(date => ({ date, prices: priceByDate[date] })).sort((a, b) => a.date.localeCompare(b.date));
+        }
+
+        // ==========================================
+        // 3. UI Interactions & Filters
+        // ==========================================
+        function toggleAllLabels() {
+            showAllLabels = !showAllLabels; 
+            const icon = document.getElementById('toggleLabelsIcon');
+            const text = document.getElementById('toggleLabelsText');
+            
+            if (showAllLabels) {
+                icon.className = 'fas fa-eye-slash text-rose-300 group-hover:text-rose-200';
+                text.innerText = 'ซ่อนตัวเลข';
+            } else {
+                icon.className = 'fas fa-eye text-violet-300 group-hover:text-violet-200';
+                text.innerText = 'แสดงตัวเลข';
+            }
+            updateDashboard(); 
+        }
+
+        function matchMaterial(itemMaterial, filterValue) {
+            if (filterValue === 'All') return true;
+            const mat = itemMaterial.toUpperCase();
+            if (filterValue === 'แป้งมัน' && mat.includes('แป้งมัน')) return true;
+            if (filterValue === 'โซดาไฟ' && mat.includes('โซดาไฟ')) return true;
+            if (filterValue === 'Borax' && mat.includes('BORAX')) return true;
+            if (filterValue === 'แป้งโมดิฟาย' && mat.includes('แป้งโมดิฟาย')) return true;
+            if (filterValue === 'x-2' && mat.includes('X-2')) return true;
+            return false;
+        }
+
+        function initDashboard() {
+            const allDates = [...new Set([...rawMaterialData.map(d => d.date), ...priceData.map(d => d.date)])];
+            const years = [...new Set(allDates.map(d => d.split('-')[0]))].sort();
+            const months = [...new Set(allDates.map(d => d.split('-')[1]))].sort();
+            const days = [...new Set(allDates.map(d => d.split('-')[2]))].sort();
+
+            const yearSelect = document.getElementById('filterYear');
+            const monthSelect = document.getElementById('filterMonth');
+            const daySelect = document.getElementById('filterDay');
+
+            yearSelect.innerHTML = '<option value="All">ทุกปี</option>';
+            monthSelect.innerHTML = '<option value="All">ทุกเดือน</option>';
+            daySelect.innerHTML = '<option value="All">ทุกวัน</option>';
+
+            years.forEach(y => yearSelect.add(new Option(y, y)));
+            months.forEach(m => monthSelect.add(new Option(monthNames[m] || m, m)));
+            days.forEach(d => daySelect.add(new Option(parseInt(d), d)));
+
+            updateDashboard();
+        }
+
+        function updateDashboard() {
+            const selectedMaterial = document.getElementById('globalMaterialFilter').value;
+            const selectedYear = document.getElementById('filterYear').value;
+            const selectedMonth = document.getElementById('filterMonth').value;
+            const selectedDay = document.getElementById('filterDay').value;
+
+            const filterFn = (item) => {
+                const [year, month, day] = item.date.split('-');
+                if (selectedYear !== 'All' && year !== selectedYear) return false;
+                if (selectedMonth !== 'All' && month !== selectedMonth) return false;
+                if (selectedDay !== 'All' && day !== selectedDay) return false;
+                if (!matchMaterial(item.material, selectedMaterial)) return false;
+                return true;
+            };
+
+            const filteredMaterials = rawMaterialData.filter(filterFn);
+            currentFilteredPrices = priceData.filter(d => {
+                const [year, month, day] = d.date.split('-');
+                if (selectedYear !== 'All' && year !== selectedYear) return false;
+                if (selectedMonth !== 'All' && month !== selectedMonth) return false;
+                if (selectedDay !== 'All' && day !== selectedDay) return false;
+                return true;
+            });
+
+            let totalUsage = 0, totalCost = 0;
+            const materialUsageMap = {};
+
+            filteredMaterials.forEach(item => {
+                totalUsage += item.usage;
+                totalCost += item.cost;
+                if (!materialUsageMap[item.material]) materialUsageMap[item.material] = 0;
+                materialUsageMap[item.material] += item.usage;
+            });
+
+            const aggregatedMaterials = Object.keys(materialUsageMap).map(key => ({ name: key, value: materialUsageMap[key] })).sort((a, b) => b.value - a.value);
+            const avgCostPerUnit = totalUsage > 0 ? totalCost / totalUsage : 0;
+
+            document.getElementById('summaryUsage').innerText = totalUsage.toLocaleString('th-TH');
+            document.getElementById('summaryCost').innerText = totalCost.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            document.getElementById('summaryAvg').innerText = avgCostPerUnit.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+            updateAvgPriceBoxes();
+            renderPieChart(aggregatedMaterials);
+            renderBarChart(aggregatedMaterials);
+            updateDailyAnalysisSection(filteredMaterials);
+            updatePriceSection(selectedMaterial);
+        }
+
+        function updateAvgPriceBoxes() {
+            const materials = ['แป้งมัน', 'โซดาไฟ', 'Borax', 'แป้งโมดิฟาย', 'x-2'];
+            materials.forEach(mat => {
+                let sum = 0, count = 0;
+                currentFilteredPrices.forEach(d => {
+                    if (d.prices[mat]) { sum += d.prices[mat]; count++; }
+                });
+                const el = document.getElementById(`avgPrice_${mat}`);
+                if (el) el.innerText = count > 0 ? (sum/count).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits:2}) : '0.00';
+            });
+        }
+
+        // ==========================================
+        // 4. Rendering Charts (Dark Mode Tailored & Bigger Texts)
+        // ==========================================
+        function createChartConfig(type, labels, datasets, yAxisTitle) {
+            return {
+                type: type,
+                data: { labels: labels, datasets: datasets },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    layout: { padding: { top: showAllLabels ? 30 : 0 } },
+                    plugins: { 
+                        legend: { display: false },
+                        tooltip: { 
+                            backgroundColor: 'rgba(15, 23, 42, 0.95)', 
+                            titleColor: '#f8fafc', bodyColor: '#cbd5e1', 
+                            borderColor: 'rgba(255,255,255,0.15)', borderWidth: 1,
+                            padding: 14, cornerRadius: 8,
+                            titleFont: { size: 15 }, bodyFont: { size: 14 }
+                        }
+                    },
+                    scales: { 
+                        x: { grid: { display: false }, border: { display: false }, ticks: { color: '#cbd5e1', font: { size: 13 } } }, 
+                        y: { 
+                            grid: darkGridOptions, border: { display: false }, ticks: { color: '#cbd5e1', font: { size: 13 } },
+                            title: yAxisTitle ? { display: true, text: yAxisTitle, color: '#94a3b8', font: { size: 15, weight: '600' } } : undefined
+                        } 
+                    }
+                }
+            };
+        }
+
+        function updateDailyAnalysisSection(filteredMaterials) {
+            const aggregatedByDate = {};
+            filteredMaterials.forEach(item => {
+                if (!aggregatedByDate[item.date]) aggregatedByDate[item.date] = { usage: 0, cost: 0, b_kg_sum: 0, count: 0 };
+                aggregatedByDate[item.date].usage += item.usage;
+                aggregatedByDate[item.date].cost += item.cost;
+                if(item.b_kg > 0) { aggregatedByDate[item.date].b_kg_sum += item.b_kg; aggregatedByDate[item.date].count++; }
+            });
+
+            const dailyData = Object.keys(aggregatedByDate).map(date => {
+                const d = aggregatedByDate[date];
+                return { date, usage: d.usage, cost: d.cost, b_kg: d.count > 0 ? (d.b_kg_sum / d.count) : 0 };
+            }).sort((a,b) => a.date.localeCompare(b.date));
+
+            // เปลี่ยนจากกราฟแท่งเชิงซ้อน เป็น "กราฟเส้นเชิงซ้อน" (Dual Line Chart)
+            if (dailyCombinedChartInstance) dailyCombinedChartInstance.destroy();
+            
+            const combinedDataConfig = {
+                type: 'line', // เปลี่ยนเป็น line
+                data: {
+                    labels: dailyData.map(d => d.date),
+                    datasets: [
+                        {
+                            type: 'line',
+                            label: 'ปริมาณใช้ไป (หน่วย)',
+                            data: dailyData.map(d => d.usage),
+                            borderColor: '#ef4444', // เปลี่ยนเป็นสีแดง
+                            backgroundColor: 'rgba(239, 68, 68, 0.15)', // สีพื้นใตักราฟ (แดง)
+                            borderWidth: 3,
+                            fill: true,
+                            tension: 0.4, // ความโค้งสมูท
+                            pointRadius: 5,
+                            pointHoverRadius: 8,
+                            pointBackgroundColor: '#1e293b',
+                            pointBorderColor: '#ef4444',
+                            pointBorderWidth: 2,
+                            yAxisID: 'yUsage',
+                            datalabels: {
+                                display: showAllLabels, align: 'top', color: '#fca5a5', font: { weight: 'bold', size: 12 },
+                                formatter: v => v > 0 ? v.toLocaleString() : ''
+                            }
+                        },
+                        {
+                            type: 'line',
+                            label: 'ต้นทุนรวม (฿)',
+                            data: dailyData.map(d => d.cost),
+                            borderColor: '#10b981', // สีเส้นเขียว
+                            backgroundColor: 'rgba(16, 185, 129, 0.15)', // สีพื้นใต้กราฟ
+                            borderWidth: 3,
+                            fill: true,
+                            tension: 0.4,
+                            pointRadius: 5,
+                            pointHoverRadius: 8,
+                            pointBackgroundColor: '#1e293b',
+                            pointBorderColor: '#10b981',
+                            pointBorderWidth: 2,
+                            yAxisID: 'yCost',
+                            datalabels: {
+                                display: showAllLabels, align: 'bottom', color: '#6ee7b7', font: { weight: 'bold', size: 12 },
+                                formatter: v => v > 0 ? v.toLocaleString('th-TH', {minimumFractionDigits: 0, maximumFractionDigits: 0}) : ''
+                            }
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    layout: { padding: { top: showAllLabels ? 30 : 0 } },
+                    plugins: {
+                        legend: { position: 'top', labels: { color: '#f8fafc', usePointStyle: true, font: { size: 15, weight: '600' }, padding: 20 } },
+                        tooltip: {
+                            backgroundColor: 'rgba(15, 23, 42, 0.95)', titleColor: '#f8fafc', bodyColor: '#e2e8f0',
+                            borderColor: 'rgba(255,255,255,0.15)', borderWidth: 1, padding: 14, cornerRadius: 8,
+                            titleFont: { size: 15 }, bodyFont: { size: 14 },
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) label += ': ';
+                                    if (context.dataset.yAxisID === 'yCost') {
+                                        label += context.parsed.y.toLocaleString('th-TH', {minimumFractionDigits: 2}) + ' ฿';
+                                    } else {
+                                        label += context.parsed.y.toLocaleString() + ' หน่วย';
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: '#cbd5e1', font: { size: 13 } } },
+                        yUsage: {
+                            type: 'linear', position: 'left',
+                            title: { display: true, text: 'ปริมาณ (หน่วย)', color: '#f87171', font: { size: 15, weight: '600' } },
+                            grid: darkGridOptions, ticks: { color: '#fca5a5', font: { size: 13 } }
+                        },
+                        yCost: {
+                            type: 'linear', position: 'right',
+                            title: { display: true, text: 'ต้นทุน (บาท)', color: '#34d399', font: { size: 15, weight: '600' } },
+                            grid: { drawOnChartArea: false }, 
+                            ticks: { color: '#6ee7b7', font: { size: 13 } }
+                        }
+                    }
+                }
+            };
+            dailyCombinedChartInstance = new Chart(document.getElementById('dailyCombinedChart'), combinedDataConfig);
+
+            // Daily B/KG
+            if (dailyBkgChartInstance) dailyBkgChartInstance.destroy();
+            const bkgConfig = createChartConfig('line', dailyData.map(d=>d.date), [{
+                label: 'ราคาเฉลี่ยต่อหน่วย (฿/kg)', data: dailyData.map(d=>d.b_kg), 
+                borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.15)', borderWidth: 3, fill: true, tension: 0.4,
+                pointBackgroundColor: '#1e293b', pointBorderColor: '#f59e0b', pointBorderWidth: 2, pointRadius: 5, pointHoverRadius: 8,
+                datalabels: { display: showAllLabels, align: 'top', color: '#fcd34d', font: { weight: 'bold', size: 12 }, formatter: v => v>0?v.toLocaleString('th-TH',{minimumFractionDigits:2}):'' }
+            }]);
+            bkgConfig.options.plugins.legend = { position: 'top', labels: { color: '#f8fafc', usePointStyle: true, font: { size: 14, weight: '600' } } };
+            dailyBkgChartInstance = new Chart(document.getElementById('dailyBkgChart'), bkgConfig);
+        }
+
+        function updatePriceSection(selectedMaterial) {
+            if (priceLineChartInstance) priceLineChartInstance.destroy();
+            const labels = currentFilteredPrices.map(d => d.date);
+            const allMaterials = ['แป้งมัน', 'โซดาไฟ', 'Borax', 'แป้งโมดิฟาย', 'x-2'];
+            const materialsList = selectedMaterial === 'All' ? allMaterials : [selectedMaterial];
+
+            const datasets = materialsList.map(material => {
+                const index = allMaterials.indexOf(material); 
+                const color = CHART_COLORS[index % CHART_COLORS.length];
+                return {
+                    label: material, data: currentFilteredPrices.map(d => d.prices[material] || null),
+                    borderColor: color, backgroundColor: CHART_COLORS_ALPHA[index % CHART_COLORS_ALPHA.length],
+                    borderWidth: 3, fill: true, tension: 0.4, pointRadius: 5, pointHoverRadius: 8, pointBackgroundColor: '#1e293b', pointBorderColor: color, pointBorderWidth: 2,
+                    datalabels: { display: showAllLabels, align: 'top', color: color, font: { weight: 'bold', size: 12 }, formatter: v => v!==null?v.toLocaleString('th-TH',{minimumFractionDigits:2}):'' }
+                };
+            });
+
+            const config = createChartConfig('line', labels, datasets, 'ราคาซื้อ (บาท/กก.)');
+            config.options.plugins.legend = { position: 'top', labels: { usePointStyle: true, color: '#f8fafc', font: { size: 15, weight: '600' }, padding: 20 } };
+            priceLineChartInstance = new Chart(document.getElementById('priceLineChart'), config);
+        }
+
+        function renderPieChart(data) {
+            if (pieChartInstance) pieChartInstance.destroy();
+            pieChartInstance = new Chart(document.getElementById('materialPieChart'), {
+                type: 'doughnut',
+                data: { labels: data.map(d=>d.name), datasets: [{ data: data.map(d=>d.value), backgroundColor: CHART_COLORS, borderColor: '#1e293b', borderWidth: 4, hoverOffset: 12,
+                    datalabels: { display: showAllLabels, color: '#fff', font: { weight: 'bold', size: 14 }, formatter: v => v>0?v.toLocaleString():'' }
+                }]},
+                options: { responsive: true, maintainAspectRatio: false, cutout: '65%', plugins: { legend: { position: 'right', labels: { color: '#f8fafc', usePointStyle: true, font: { size: 14 } } } } }
+            });
+        }
+
+        function renderBarChart(data) {
+            if (barChartInstance) barChartInstance.destroy();
+            barChartInstance = new Chart(document.getElementById('materialBarChart'), {
+                type: 'bar',
+                data: { labels: data.map(d=>d.name), datasets: [{ data: data.map(d=>d.value), backgroundColor: CHART_COLORS, borderRadius: 6,
+                    datalabels: { display: showAllLabels, anchor: 'end', align: 'right', color: '#f8fafc', font: { weight: 'bold', size: 13 }, formatter: v => v>0?v.toLocaleString():'' }
+                }]},
+                options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, layout: { padding: { right: showAllLabels ? 60 : 0 } },
+                    plugins: { legend: { display: false } },
+                    scales: { x: { grid: darkGridOptions, border: { display: false }, ticks: { color: '#cbd5e1', font: { size: 13 } } }, y: { grid: { display: false }, border: { display: false }, ticks: { color: '#f8fafc', font: { size: 14, weight: '600' } } } }
+                }
+            });
+        }
+
+        // ==========================================
+        // 5. Utility
+        // ==========================================
+        function captureDashboard() {
+            showToast("กำลังประมวลผลรูปภาพ...", "success");
+            const target = document.getElementById('dashboard-wrapper');
+            html2canvas(target, { scale: 2, backgroundColor: '#1e293b', useCORS: true, logging: false }).then(canvas => {
+                const link = document.createElement('a');
+                link.download = `ERP_DarkDashboard_${new Date().toISOString().split('T')[0]}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showToast("บันทึกรูปภาพสำเร็จ!", "success");
+            }).catch(() => showToast("เกิดข้อผิดพลาดในการบันทึกภาพ", "error"));
+        }
+
+        function handleShare() {
+            const url = `${window.location.origin}${window.location.pathname}?year=${document.getElementById('filterYear').value}&month=${document.getElementById('filterMonth').value}&day=${document.getElementById('filterDay').value}`;
+            navigator.clipboard.writeText(url).then(() => showToast("คัดลอกลิงก์เรียบร้อย!", "success")).catch(() => showToast("ไม่สามารถคัดลอกได้", "error"));
+        }
+
+        function showToast(msg, type) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const icon = type === 'success' ? '<i class="fas fa-check-circle text-emerald-400 text-xl"></i>' : '<i class="fas fa-exclamation-circle text-rose-400 text-xl"></i>';
+            toast.className = `bg-slate-700 text-slate-100 px-6 py-4 rounded-xl shadow-[0_10px_30px_rgba(0,0,0,0.5)] border border-slate-600 transform transition-all duration-300 opacity-0 translate-y-4 flex items-center gap-3`;
+            toast.innerHTML = `${icon} <span class="font-bold text-base">${msg}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => toast.classList.remove('opacity-0', 'translate-y-4'), 10);
+            setTimeout(() => { toast.classList.add('opacity-0', 'translate-y-4'); setTimeout(() => container.removeChild(toast), 300); }, 3000);
+        }
+
+        window.onload = loadDataFromGoogleSheets;
+    </script>
+</body>
+</html>
